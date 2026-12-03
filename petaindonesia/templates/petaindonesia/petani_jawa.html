@@ -1,0 +1,476 @@
+
+{% load static %}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Peta Statistik Pertanian Pulau Jawa</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet"
+          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f3f6f5;
+            color: #26332e;
+        }
+
+        header {
+            background: #176b52;
+            color: white;
+            padding: 24px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin: 0 0 8px;
+        }
+
+        header p {
+            margin: 0;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+            padding: 24px;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        }
+
+        select {
+            padding: 12px;
+            width: 100%;
+            max-width: 450px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 15px;
+        }
+
+        #map {
+            height: 600px;
+            width: 100%;
+            border-radius: 8px;
+        }
+
+        .info-box {
+            line-height: 1.8;
+            min-height: 80px;
+        }
+
+        .legend {
+            background: white;
+            padding: 12px;
+            border-radius: 7px;
+            line-height: 1.8;
+            box-shadow: 0 1px 5px rgba(0,0,0,0.2);
+        }
+
+        .legend i {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            margin-right: 7px;
+            vertical-align: middle;
+        }
+
+        .status {
+            font-size: 14px;
+            color: #555;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>Peta Tematik Pulau Jawa</h1>
+    <p>Visualisasi Statistik Pertanian Tahun 2024</p>
+</header>
+
+<div class="container">
+
+    <div class="card">
+        <h3>Pilih Variabel Statistik</h3>
+
+        <select id="variabel">
+            <option value="jumlah_petani">
+                Jumlah Petani
+            </option>
+
+            <option value="luas_lahan_pertanian_ha">
+                Luas Lahan Pertanian
+            </option>
+
+            <option value="kepadatan">
+                Kepadatan Penduduk
+            </option>
+        </select>
+
+        <p class="status" id="status">
+            Sedang memuat data...
+        </p>
+    </div>
+
+    <div class="card">
+        <h3>Informasi Provinsi</h3>
+
+        <div class="info-box" id="info">
+            Klik salah satu wilayah pada peta.
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Visualisasi Peta</h3>
+        <div id="map"></div>
+    </div>
+
+</div>
+
+<footer>
+    Praktikum Visualisasi Peta Interaktif Leaflet.js
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+    // =================================
+    // 1. MEMBUAT PETA
+    // =================================
+
+    var map = L.map('map').setView([-7.3, 110.5], 6);
+
+    L.tileLayer(
+        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+            maxZoom: 18,
+            attribution: '&copy; OpenStreetMap contributors'
+        }
+    ).addTo(map);
+
+
+    // =================================
+    // 2. VARIABEL DATA
+    // =================================
+
+    var dataPetani = {};
+    var geoLayer;
+    var variabel = 'jumlah_petani';
+    var legend;
+
+
+    // =================================
+    // 3. MENGAMBIL NILAI STATISTIK
+    // =================================
+
+    function ambilNilai(data) {
+
+        if (variabel === 'kepadatan') {
+
+            return Number(data.populasi) /
+                   Number(data.luas_km2);
+
+        }
+
+        return Number(data[variabel]);
+    }
+
+
+    // =================================
+    // 4. MEMBUAT KELAS WARNA
+    // =================================
+
+    function hitungBatas(values) {
+
+        var sorted = [...values].sort((a, b) => a - b);
+
+        return [
+            sorted[0] + (sorted[sorted.length - 1] - sorted[0]) * 0.2,
+            sorted[0] + (sorted[sorted.length - 1] - sorted[0]) * 0.4,
+            sorted[0] + (sorted[sorted.length - 1] - sorted[0]) * 0.6,
+            sorted[0] + (sorted[sorted.length - 1] - sorted[0]) * 0.8
+        ];
+    }
+
+
+    // =================================
+    // 5. MENENTUKAN WARNA POLYGON
+    // =================================
+
+    var warna = [
+        '#fff7bc',
+        '#fec44f',
+        '#fe9929',
+        '#ec7014',
+        '#cc4c02'
+    ];
+
+    function getColor(value, batas) {
+
+        if (value > batas[3]) return warna[4];
+        if (value > batas[2]) return warna[3];
+        if (value > batas[1]) return warna[2];
+        if (value > batas[0]) return warna[1];
+
+        return warna[0];
+    }
+
+
+    // =================================
+    // 6. FORMAT ANGKA
+    // =================================
+
+    function formatAngka(value) {
+
+        return Number(value).toLocaleString('id-ID', {
+            maximumFractionDigits: 2
+        });
+    }
+
+
+    // =================================
+    // 7. INFORMASI POPUP
+    // =================================
+
+    function buatPopup(data) {
+
+        var kepadatan =
+            Number(data.populasi) / Number(data.luas_km2);
+
+        return `
+            <b>${data.nama}</b><br>
+            Tahun: ${data.tahun}<br>
+            Luas wilayah: ${formatAngka(data.luas_km2)} km²<br>
+            Populasi: ${formatAngka(data.populasi)} jiwa<br>
+            Kepadatan: ${formatAngka(kepadatan)} jiwa/km²<br>
+            Jumlah petani: ${formatAngka(data.jumlah_petani)} orang<br>
+            Luas lahan pertanian:
+            ${formatAngka(data.luas_lahan_pertanian_ha)} ha
+        `;
+    }
+
+
+    // =================================
+    // 8. MEMBUAT LEGENDA
+    // =================================
+
+    function buatLegenda(batas) {
+
+        if (legend) {
+            map.removeControl(legend);
+        }
+
+        legend = L.control({
+            position: 'bottomright'
+        });
+
+        legend.onAdd = function() {
+
+            var div = L.DomUtil.create('div', 'legend');
+
+            var labels = [
+                'Sangat rendah',
+                'Rendah',
+                'Sedang',
+                'Tinggi',
+                'Sangat tinggi'
+            ];
+
+            div.innerHTML = '<b>Keterangan</b><br>';
+
+            for (var i = 0; i < 5; i++) {
+
+                div.innerHTML +=
+                    '<i style="background:' + warna[i] + '"></i>' +
+                    labels[i] + '<br>';
+            }
+
+            return div;
+        };
+
+        legend.addTo(map);
+    }
+
+
+    // =================================
+    // 9. MEMPERBARUI WARNA PETA
+    // =================================
+
+    function updatePeta() {
+
+        var values = Object.values(dataPetani)
+            .map(ambilNilai);
+
+        var batas = hitungBatas(values);
+
+        geoLayer.setStyle(function(feature) {
+
+            var kode = String(feature.properties.kode);
+
+            var data = dataPetani[kode];
+
+            if (!data) {
+                return {
+                    fillColor: '#cccccc',
+                    color: 'white',
+                    weight: 1,
+                    fillOpacity: 0.7
+                };
+            }
+
+            return {
+                fillColor: getColor(ambilNilai(data), batas),
+                color: 'white',
+                weight: 2,
+                fillOpacity: 0.8
+            };
+        });
+
+        buatLegenda(batas);
+    }
+
+
+    // =================================
+    // 10. MEMUAT GEOJSON DAN JSON
+    // =================================
+
+    Promise.all([
+
+        fetch("{% static 'petaindonesia/json/petani_jawa.json' %}"),
+
+        fetch("{% static 'petaindonesia/json/provinsi_jawa.geojson' %}")
+
+    ])
+
+    .then(function(responses) {
+
+        if (!responses[0].ok || !responses[1].ok) {
+            throw new Error('File JSON atau GeoJSON tidak ditemukan.');
+        }
+
+        return Promise.all(
+            responses.map(response => response.json())
+        );
+
+    })
+
+    .then(function([json, geojson]) {
+
+        // Menyimpan data berdasarkan kode provinsi
+
+        json.forEach(function(item) {
+
+            dataPetani[String(item.kode)] = item;
+
+        });
+
+
+        // Membuat layer GeoJSON
+
+        geoLayer = L.geoJSON(geojson, {
+
+            style: function() {
+
+                return {
+                    fillColor: '#cccccc',
+                    color: 'white',
+                    weight: 2,
+                    fillOpacity: 0.8
+                };
+
+            },
+
+            onEachFeature: function(feature, layer) {
+
+                var kode = String(feature.properties.kode);
+
+                var data = dataPetani[kode];
+
+                if (data) {
+
+                    layer.bindPopup(buatPopup(data));
+
+                    layer.bindTooltip(data.nama);
+
+                    layer.on('click', function() {
+
+                        document.getElementById('info').innerHTML =
+                            buatPopup(data);
+
+                    });
+
+                }
+
+            }
+
+        }).addTo(map);
+
+
+        // Menyesuaikan tampilan peta
+
+        map.fitBounds(geoLayer.getBounds());
+
+
+        // Mengatur warna pertama kali
+
+        updatePeta();
+
+
+        document.getElementById('status').innerHTML =
+            'Berhasil memuat 6 provinsi Pulau Jawa.';
+
+    })
+
+    .catch(function(error) {
+
+        console.error(error);
+
+        document.getElementById('status').innerHTML =
+            'Gagal memuat data: ' + error.message;
+
+    });
+
+
+    // =================================
+    // 11. DROPDOWN VARIABEL
+    // =================================
+
+    document.getElementById('variabel')
+        .addEventListener('change', function() {
+
+            variabel = this.value;
+
+            if (geoLayer && Object.keys(dataPetani).length > 0) {
+
+                updatePeta();
+
+            }
+
+        });
+
+</script>
+
+</body>
+</html>
